@@ -7,6 +7,12 @@ Server-authoritative backend for the Mazadat Arabic real-time auction game.
 - **Real-time:** WebSockets at `/ws/:auctionId?token=<access token>`
 - **Hosting:** Render web service, with Cloudflare in front for `api.mazads.online`
 
+## Game loop (mystery-lot auctions)
+- **World map:** 8 cities are stages (الرياض → الدار البيضاء). Win the city's goal number of lots to unlock the next city and earn up to 3 stars.
+- **Lots:** each auction is a lost suitcase, an old garage, a shipping container, an abandoned warehouse or an abandoned villa holding 3–8 hidden items. About half are shown as hints, the rest stay as boxes 📦 until the end, and an estimate range is shown. Item values are never sent to the client before the auction ends.
+- **Rival bidders:** 12 server-controlled characters (`role='bot'`) bid against players, each with a secret limit per lot. They only compete while a real player is watching or has bid, and they're excluded from leaderboards and stats.
+- **After winning:** the items go to the player's storage with a condition (damaged/good/mint) that changes their value. Players reveal them, then sell (`POST /api/inventory/sell`) or keep them for the collection.
+
 ## How the auction engine stays safe
 - All bids for an auction are serialized with a row lock (`SELECT … FOR UPDATE`) inside one transaction.
 - Coins are reserved when you bid and released the moment you are outbid. `CHECK (reserved <= balance)` makes the database itself refuse a bid the player can't afford.
@@ -30,6 +36,6 @@ DATABASE_URL=postgresql://postgres@localhost:5432/mazadat npm run dev
 ```
 
 ## API summary
-`POST /api/auth/register|login|refresh|logout` · `GET /api/me` · `POST /api/daily` · `GET /api/auctions` · `GET /api/inventory` · `GET /api/items` · `GET /api/history` · `GET /api/wallet/transactions` · `GET /api/leaderboard?by=wins|level|value` · `GET /api/users/:name` · friends · `/api/admin/*` (stats, users, grant, ban, items, auctions).
+`POST /api/auth/register|login|refresh|logout` · `GET /api/me` · `POST /api/daily` · `GET /api/auctions` · `GET /api/inventory` · `GET /api/items` · `GET /api/history` · `GET /api/map` · `POST /api/inventory/sell` · `GET /api/wallet/transactions` · `GET /api/leaderboard?by=wins|level|value` · `GET /api/users/:name` · friends · `/api/admin/*` (stats, users, grant, ban, items, auctions).
 
 Coin purchases (`purchases` table) are reserved for Google Play Billing in the Android app; the web build does not sell coins.
