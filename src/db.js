@@ -21,7 +21,7 @@ export async function tx(fn) {
 }
 
 const SCHEMA = `
-CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, username TEXT NOT NULL, email TEXT NOT NULL, pass_hash TEXT NOT NULL, salt TEXT NOT NULL, avatar TEXT NOT NULL DEFAULT '🦅', xp INTEGER NOT NULL DEFAULT 0, role TEXT NOT NULL DEFAULT 'player', status TEXT NOT NULL DEFAULT 'active', last_daily TEXT, daily_streak INTEGER NOT NULL DEFAULT 0, created_at BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, username TEXT NOT NULL, email TEXT NOT NULL, pass_hash TEXT NOT NULL, salt TEXT NOT NULL, avatar TEXT NOT NULL DEFAULT '🧔🏻', xp INTEGER NOT NULL DEFAULT 0, role TEXT NOT NULL DEFAULT 'player', status TEXT NOT NULL DEFAULT 'active', last_daily TEXT, daily_streak INTEGER NOT NULL DEFAULT 0, created_at BIGINT NOT NULL);
 CREATE UNIQUE INDEX IF NOT EXISTS users_username ON users(lower(username));
 CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users(lower(email));
 CREATE TABLE IF NOT EXISTS wallets(user_id TEXT PRIMARY KEY REFERENCES users(id), balance BIGINT NOT NULL DEFAULT 0 CHECK(balance>=0), reserved BIGINT NOT NULL DEFAULT 0 CHECK(reserved>=0), CHECK(reserved<=balance));
@@ -39,9 +39,68 @@ CREATE INDEX IF NOT EXISTS inv_user ON user_inventory(user_id);
 CREATE TABLE IF NOT EXISTS purchases(id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), platform TEXT NOT NULL, product_id TEXT NOT NULL, purchase_token TEXT UNIQUE NOT NULL, coins BIGINT NOT NULL, status TEXT NOT NULL, created_at BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS friends(user_id TEXT NOT NULL REFERENCES users(id), friend_id TEXT NOT NULL REFERENCES users(id), created_at BIGINT NOT NULL, PRIMARY KEY(user_id, friend_id));
 CREATE TABLE IF NOT EXISTS audit_logs(id TEXT PRIMARY KEY, actor TEXT, action TEXT NOT NULL, details TEXT, created_at BIGINT NOT NULL);
+-- v2: mystery lots (Bid-Master-style storage auctions)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS paddle INTEGER;
+ALTER TABLE auctions ADD COLUMN IF NOT EXISTS lot_type TEXT NOT NULL DEFAULT 'item';
+ALTER TABLE auctions ADD COLUMN IF NOT EXISTS location TEXT;
+ALTER TABLE auctions ADD COLUMN IF NOT EXISTS est_min BIGINT;
+ALTER TABLE auctions ADD COLUMN IF NOT EXISTS est_max BIGINT;
+ALTER TABLE auctions ADD COLUMN IF NOT EXISTS total_value BIGINT;
+CREATE TABLE IF NOT EXISTS auction_items(auction_id TEXT NOT NULL REFERENCES auctions(id), slot INTEGER NOT NULL, item_id INTEGER NOT NULL REFERENCES items(id), condition TEXT NOT NULL, value BIGINT NOT NULL, visible BOOLEAN NOT NULL, PRIMARY KEY(auction_id, slot));
+CREATE TABLE IF NOT EXISTS auction_bots(auction_id TEXT NOT NULL REFERENCES auctions(id), bot_id TEXT NOT NULL REFERENCES users(id), max_bid BIGINT NOT NULL, PRIMARY KEY(auction_id, bot_id));
+ALTER TABLE user_inventory DROP CONSTRAINT IF EXISTS user_inventory_auction_id_key;
+ALTER TABLE user_inventory ADD COLUMN IF NOT EXISTS condition TEXT;
+ALTER TABLE user_inventory ADD COLUMN IF NOT EXISTS value BIGINT;
+ALTER TABLE user_inventory ADD COLUMN IF NOT EXISTS sold_at BIGINT;
+ALTER TABLE user_inventory ADD COLUMN IF NOT EXISTS sold_price BIGINT;
 `;
 
+export const LOTS = {
+  suitcase:  { ar: 'حقيبة سفر مفقودة', icon: '🧳', slots: [3, 4], level: 1, w: 30, mix: { junk: 45, common: 40, uncommon: 12, rare: 3 } },
+  garage:    { ar: 'كراج قديم',        icon: '🏚️', slots: [4, 5], level: 1, w: 30, mix: { junk: 50, common: 35, uncommon: 12, rare: 3 } },
+  container: { ar: 'حاوية شحن',        icon: '🚢', slots: [5, 6], level: 3, w: 20, mix: { junk: 35, common: 30, uncommon: 22, rare: 10, epic: 3 } },
+  warehouse: { ar: 'مستودع مهجور',     icon: '🏭', slots: [6, 7], level: 5, w: 13, mix: { junk: 20, common: 15, uncommon: 28, rare: 25, epic: 10, legendary: 2 } },
+  villa:     { ar: 'فيلا مهجورة',      icon: '🏰', slots: [7, 8], level: 8, w: 7,  mix: { junk: 12, uncommon: 20, rare: 30, epic: 25, legendary: 10, mythical: 3 } },
+};
+export const CONDITIONS = {
+  damaged: { ar: 'متضررة', m: 0.6, w: 20 },
+  good:    { ar: 'جيدة',   m: 1.0, w: 60 },
+  mint:    { ar: 'ممتازة', m: 1.35, w: 20 },
+};
+// World map: each city is a stage. Win `goal` lots in a city to unlock the next one.
+export const STAGES = [
+  { key: 'riyadh',     ar: 'الرياض',        icon: '🏜️', lots: ['suitcase', 'garage'],              goal: 3, x: 64, y: 58, c1: '#ffb627', c2: '#ff7a00' },
+  { key: 'jeddah',     ar: 'جدة',           icon: '⛵', lots: ['suitcase', 'garage', 'container'], goal: 3, x: 44, y: 74, c1: '#3fd3ff', c2: '#1f7ae0' },
+  { key: 'kuwait',     ar: 'الكويت',        icon: '🗼', lots: ['garage', 'container'],             goal: 4, x: 72, y: 32, c1: '#7be36b', c2: '#1d9a37' },
+  { key: 'doha',       ar: 'الدوحة',        icon: '🏟️', lots: ['container', 'warehouse'],          goal: 4, x: 86, y: 50, c1: '#c86bff', c2: '#7a2bd6' },
+  { key: 'dubai',      ar: 'دبي',           icon: '🏙️', lots: ['container', 'warehouse'],          goal: 5, x: 88, y: 76, c1: '#35e0cf', c2: '#128f86' },
+  { key: 'cairo',      ar: 'القاهرة',       icon: '🔺', lots: ['warehouse', 'villa'],              goal: 5, x: 28, y: 48, c1: '#ffd04d', c2: '#c98b16' },
+  { key: 'beirut',     ar: 'بيروت',         icon: '🌲', lots: ['warehouse', 'villa'],              goal: 6, x: 40, y: 20, c1: '#ff7aa8', c2: '#d1306b' },
+  { key: 'casablanca', ar: 'الدار البيضاء', icon: '🕌', lots: ['villa'],                           goal: 8, x: 10, y: 30, c1: '#ff6b4a', c2: '#b8321a' },
+];
+export const stageOf = (key) => STAGES.find((s) => s.key === key);
+
+// Which stages a player has unlocked, with wins and stars per city.
+export async function stageProgress(uid) {
+  const rows = uid ? await q('SELECT location, COUNT(*)::int n FROM auctions WHERE winner_id=$1 GROUP BY location', [uid]) : [];
+  const wins = Object.fromEntries(rows.map((r) => [r.location, r.n]));
+  return STAGES.map((st, i) => {
+    const w = wins[st.key] || 0;
+    const prev = STAGES[i - 1];
+    const unlocked = i === 0 || (wins[prev.key] || 0) >= prev.goal;
+    const stars = [1, Math.ceil(st.goal / 2), st.goal].filter((t) => w >= t).length;
+    return { ...st, index: i + 1, wins: w, unlocked, stars, done: w >= st.goal };
+  });
+}
+export const BOTS = [
+  ['أبو فهد', '👨🏻‍🦳', 23], ['أم خالد', '👩🏻‍🦰', 1], ['سالم', '🧔🏽', 9], ['الحاج منصور', '👳🏽‍♂️', 6], ['ريم', '🧕🏻', 3], ['جاسم', '👨🏽‍🔧', 41],
+  ['نورة', '👩🏼‍💼', 17], ['العم رشيد', '👴🏾', 52], ['ليلى', '👱🏻‍♀️', 88], ['طارق', '🕵🏽‍♂️', 12], ['مها', '👩🏽‍🎨', 64], ['حمدان', '🤠', 77],
+];
+const JUNK = [['كرسي خشبي قديم', '🪑'], ['راديو عتيق', '📻'], ['صندوق كتب مستعملة', '📚'], ['دراجة هوائية صدئة', '🚲'], ['تلفاز قديم', '📺'], ['هاتف أرضي', '☎️'],
+  ['آلة كاتبة', '⌨️'], ['مكواة قديمة', '🧺'], ['صندوق أدوات', '🧰'], ['إطار سيارة', '🛞'], ['مظلة مكسورة', '☂️'], ['كاميرا فيلم', '📷'], ['جيتار قديم', '🎸'], ['حقيبة جلدية', '👜'], ['ساعة حائط', '🕰️']];
+
 export const RARITIES = {
+  junk:      { ar: 'خردة',     min: 50,    max: 400,    label: '',          w: 0,  xp: 0 },
   common:    { ar: 'شائع',     min: 500,   max: 1500,   label: 'الكلاسيكي', w: 35, xp: 0 },
   uncommon:  { ar: 'غير شائع', min: 1500,  max: 4000,   label: 'المميز',    w: 25, xp: 10 },
   rare:      { ar: 'نادر',     min: 4000,  max: 10000,  label: 'الذهبي',    w: 20, xp: 25 },
@@ -57,6 +116,7 @@ export const CATEGORIES = {
   realestate: { ar: 'عقارات افتراضية', bases: [['قصر', 0, '🏰'], ['فيلا شاطئية', 1, '🏖️'], ['برج سكني', 0, '🏙️'], ['جزيرة خاصة', 1, '🏝️'], ['شاليه جبلي', 0, '🏔️'], ['قلعة', 1, '🏯']] },
   antiques:   { ar: 'تحف نادرة', bases: [['مزهرية خزفية', 1, '🏺'], ['سيف دمشقي', 0, '⚔️'], ['مخطوطة قديمة', 1, '📜'], ['عملة أثرية', 1, '🪙'], ['إبريق نحاسي', 0, '🫖'], ['سجادة فارسية', 1, '🧶']] },
   art:        { ar: 'فن ومقتنيات', bases: [['لوحة زيتية', 1, '🖼️'], ['تمثال برونزي', 0, '🗿'], ['لوحة خط عربي', 1, '🖋️'], ['منحوتة رخامية', 1, '🏛️'], ['فسيفساء', 1, '🎨'], ['طابع بريدي نادر', 0, '📮']] },
+  misc:       { ar: 'أغراض متنوعة', icon: '📦', bases: [] },
   treasures:  { ar: 'كنوز خاصة', bases: [['صندوق كنز', 0, '🧰'], ['ياقوتة حمراء', 1, '♦️'], ['لؤلؤة سوداء', 1, '⚫'], ['خريطة كنز', 1, '🗺️'], ['مصباح سحري', 0, '🪔'], ['حجر نيزكي', 0, '☄️']] },
 };
 
@@ -65,6 +125,7 @@ const SLOTS = ['common', 'common', 'common', 'common', 'common', 'uncommon', 'un
 
 export function catalog() {
   const out = [];
+  for (const [name, icon] of JUNK) out.push({ name, category: 'misc', rarity: 'junk', value: 50 + ((name.length * 37) % 8) * 50, icon, description: `${name}. قد تبدو خردة، لكن هناك من يشتريها!` });
   for (const [cat, c] of Object.entries(CATEGORIES)) {
     c.bases.forEach(([base, fem, icon], b) => {
       for (let v = 0; v < 3; v++) {
@@ -81,12 +142,20 @@ export function catalog() {
 
 export async function migrate() {
   await pool.query(SCHEMA);
-  const { n } = await one('SELECT COUNT(*)::int n FROM items');
-  if (!n) {
-    await tx(async (c) => {
-      for (const i of catalog()) await c.query('INSERT INTO items(name,description,category,rarity,value,icon) VALUES($1,$2,$3,$4,$5,$6)', [i.name, i.description, i.category, i.rarity, i.value, i.icon]);
-    });
-  }
+  await tx(async (c) => {
+    for (const i of catalog()) {
+      await c.query('INSERT INTO items(name,description,category,rarity,value,icon) SELECT $1,$2,$3,$4,$5,$6 WHERE NOT EXISTS (SELECT 1 FROM items WHERE name=$1)', [i.name, i.description, i.category, i.rarity, i.value, i.icon]);
+    }
+    // Rival bidders: server-controlled characters that compete in every lot.
+    for (const [k, [name, avatar, paddle]] of BOTS.entries()) {
+      const id = `bot-${k + 1}`;
+      await c.query("INSERT INTO users(id,username,email,pass_hash,salt,avatar,role,paddle,created_at) VALUES($1,$2,$3,'!','00',$4,'bot',$5,$6) ON CONFLICT (id) DO NOTHING", [id, name, `${id}@bots.mazads.online`, avatar, paddle, Date.now()]);
+      await c.query('INSERT INTO wallets(user_id,balance) VALUES($1,$2) ON CONFLICT (user_id) DO NOTHING', [id, 1e12]);
+    }
+    await c.query('UPDATE users SET paddle=100+floor(random()*900)::int WHERE paddle IS NULL');
+    // Retire old single-item auctions nobody has bid on.
+    await c.query("UPDATE auctions SET status='cancelled' WHERE status='open' AND top_bidder IS NULL AND (lot_type='item' OR location IS NULL OR location <> ALL($1))", [STAGES.map((st) => st.key)]);
+  });
 }
 
 export function pricing(value) {
@@ -94,12 +163,14 @@ export function pricing(value) {
   return { start_price: r10(value * 0.1), increment: r10(value * 0.02) };
 }
 
-function pickRarity() {
-  const tot = Object.values(RARITIES).reduce((s, r) => s + r.w, 0);
+const weighted = (obj, key = (v) => v) => {
+  const ents = Object.entries(obj); const tot = ents.reduce((s, [, v]) => s + key(v), 0);
   let x = Math.random() * tot;
-  for (const [k, r] of Object.entries(RARITIES)) { if ((x -= r.w) < 0) return k; }
-  return 'common';
-}
+  for (const [k, v] of ents) { if ((x -= key(v)) < 0) return k; }
+  return ents[0][0];
+};
+const rand = (a, b) => a + Math.random() * (b - a);
+const r10 = (x) => Math.max(10, Math.round(x / 10) * 10);
 
 export async function createAuction({ item_id, start_price, increment, starts_at, ends_at, featured = false }) {
   const id = randomUUID();
@@ -108,20 +179,54 @@ export async function createAuction({ item_id, start_price, increment, starts_at
   return id;
 }
 
-// Keep the lobby stocked: at least 4 live and 4 upcoming auctions.
+// A mystery lot: several hidden items, an estimate range, and 2-4 rival bidders with secret limits.
+export async function createLot({ type, stage = 'riyadh', starts_at, ends_at, featured = false }) {
+  const L = LOTS[type] || LOTS.suitcase;
+  const n = L.slots[0] + Math.floor(Math.random() * (L.slots[1] - L.slots[0] + 1));
+  const items = [];
+  for (let i = 0; i < n; i++) {
+    const it = await one('SELECT id,value FROM items WHERE active AND rarity=$1 ORDER BY random() LIMIT 1', [weighted(L.mix)]);
+    if (!it) continue;
+    const cond = weighted(CONDITIONS, (c) => c.w);
+    items.push({ item_id: it.id, condition: cond, value: Math.round((it.value * CONDITIONS[cond].m) / 10) * 10, visible: false });
+  }
+  if (!items.length) return null;
+  // Reveal roughly half the items (at least one) as hints.
+  const order = items.map((_, i) => i).sort(() => Math.random() - 0.5);
+  order.slice(0, Math.max(1, Math.round(items.length * rand(0.35, 0.6)))).forEach((i) => (items[i].visible = true));
+  const total = items.reduce((s, i) => s + i.value, 0);
+  const cover = [...items].sort((a, b) => b.value - a.value)[0];
+  const id = randomUUID();
+  await tx(async (c) => {
+    await c.query(`INSERT INTO auctions(id,item_id,start_price,increment,starts_at,ends_at,featured,created_at,lot_type,location,est_min,est_max,total_value)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+      [id, cover.item_id, r10(total * 0.12), r10(total * 0.03), starts_at, ends_at, !!featured, Date.now(), type,
+        stage, r10(total * rand(0.5, 0.8)), r10(total * rand(1.2, 1.6)), total]);
+    for (const [slot, it] of items.entries()) {
+      await c.query('INSERT INTO auction_items(auction_id,slot,item_id,condition,value,visible) VALUES($1,$2,$3,$4,$5,$6)', [id, slot, it.item_id, it.condition, it.value, it.visible]);
+    }
+    const bots = BOTS.map((_, k) => `bot-${k + 1}`).sort(() => Math.random() - 0.5).slice(0, 2 + Math.floor(Math.random() * 2));
+    for (const b of bots) await c.query('INSERT INTO auction_bots(auction_id,bot_id,max_bid) VALUES($1,$2,$3)', [id, b, r10(total * rand(0.4, 1.0))]);
+  });
+  return id;
+}
+
+// Keep every city stocked: 2 live lots in the first two cities, 1 elsewhere, plus 1 upcoming each.
 export async function stockLobby() {
   const now = Date.now();
-  const { live } = await one("SELECT COUNT(*)::int live FROM auctions WHERE status='open' AND starts_at<=$1 AND ends_at>$1", [now]);
-  const { soon, last } = await one("SELECT COUNT(*) FILTER (WHERE starts_at>$1)::int soon, MAX(starts_at) last FROM auctions WHERE status='open'", [now]);
-  const want = [];
-  for (let i = live; i < 4; i++) want.push(now);
-  let t = Math.max(now + 60000, (last || 0) + 90000);
-  for (let i = soon; i < 4; i++) { want.push(t); t += 120000 + Math.floor(Math.random() * 120000); }
-  for (const starts_at of want) {
-    const item = await one('SELECT id,value FROM items WHERE active AND rarity=$1 ORDER BY random() LIMIT 1', [pickRarity()]);
-    if (!item) continue;
-    const dur = (3 + Math.floor(Math.random() * 4)) * 60000;
-    await createAuction({ item_id: item.id, ...pricing(item.value), starts_at, ends_at: starts_at + dur, featured: Math.random() < 0.25 });
+  const counts = await q(`SELECT location, COUNT(*) FILTER (WHERE starts_at<=$1)::int live, COUNT(*) FILTER (WHERE starts_at>$1)::int soon, MAX(starts_at) last
+    FROM auctions WHERE status='open' GROUP BY location`, [now]);
+  for (const [i, st] of STAGES.entries()) {
+    const c = counts.find((r) => r.location === st.key) || { live: 0, soon: 0, last: 0 };
+    const make = [];
+    for (let k = c.live; k < (i < 2 ? 2 : 1); k++) make.push(now + k * 15000);
+    if (!c.soon) make.push(Math.max(now + 60000, (c.last || 0) + 60000) + Math.floor(Math.random() * 120000));
+    for (const starts_at of make) {
+      const pool = Object.fromEntries(st.lots.map((t) => [t, LOTS[t]]));
+      const type = weighted(pool, (l) => l.w);
+      const dur = (3 + Math.floor(Math.random() * 3)) * 60000;
+      await createLot({ type, stage: st.key, starts_at, ends_at: starts_at + dur, featured: Math.random() < 0.2 });
+    }
   }
 }
 
