@@ -1,0 +1,54 @@
+# Render Blueprint for Mazadat: database + API + web client.
+databases:
+  - name: mazadat-db
+    plan: free
+    region: frankfurt
+    postgresMajorVersion: "17"
+
+services:
+  - type: web
+    name: mazadat-api
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/health
+    domains:
+      - api.mazads.online
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: mazadat-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: NODE_ENV
+        value: production
+      - key: ADMIN_EMAILS
+        value: 725319@student.inholland.nl,zenoox2003@gmail.com
+      - key: FRONTEND_ORIGINS
+        value: https://mazads.online,https://www.mazads.online,https://mazadat-web.onrender.com
+      - key: SIGNUP_BONUS
+        value: "5000"
+
+  - type: web
+    name: mazadat-web
+    runtime: static
+    repo: https://github.com/zeanoox/mazadatfrontend
+    branch: main
+    buildCommand: echo "static site, no build"
+    staticPublishPath: ./public
+    domains:
+      - mazads.online
+      - www.mazads.online
+    headers:
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
