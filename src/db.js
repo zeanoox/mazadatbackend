@@ -137,14 +137,14 @@ export async function stageProgress(uid) {
 // مدينتي — venues a player can buy. `cat: null` accepts any category.
 // Each repeat purchase of the same venue costs more (see priceFor).
 export const VENUES = {
-  land:       { ar: 'أرض فضاء',      sprite: 'villa',        cat: null,         cap: 2, price: 6000,  mult: 1.05, desc: 'أرض مفتوحة تعرض فيها أي قطعة — زيادة بسيطة في القيمة.' },
-  jewelry:    { ar: 'متجر مجوهرات',  sprite: 'diamondring',  cat: 'gold',       cap: 4, price: 26000, mult: 1.35, desc: 'واجهة زجاجية تُبرز الذهب والمجوهرات.' },
-  showroom:   { ar: 'معرض سيارات',   sprite: 'sportscar',    cat: 'cars',       cap: 3, price: 42000, mult: 1.40, desc: 'صالة عرض بإضاءة تُظهر السيارات الفاخرة.' },
-  gallery:    { ar: 'صالة عرض فنية', sprite: 'painting',     cat: 'art',        cap: 4, price: 31000, mult: 1.35, desc: 'جدران بيضاء وإضاءة موجّهة للوحات والمنحوتات.' },
-  museum:     { ar: 'متحف التحف',    sprite: 'vase',         cat: 'antiques',   cap: 4, price: 29000, mult: 1.35, desc: 'خزائن محكمة تحفظ التحف النادرة.' },
-  watchvault: { ar: 'خزنة الساعات',  sprite: 'watch',        cat: 'watches',    cap: 5, price: 33000, mult: 1.38, desc: 'خزنة مناخية تحفظ الساعات الفاخرة.' },
-  treasury:   { ar: 'خزنة الكنوز',   sprite: 'chest',        cat: 'treasures',  cap: 3, price: 62000, mult: 1.50, desc: 'أعلى زيادة في القيمة — للكنوز فقط.' },
-  realty:     { ar: 'مكتب عقارات',   sprite: 'palace',       cat: 'realestate', cap: 3, price: 46000, mult: 1.42, desc: 'مكتب يدير محفظة عقاراتك.' },
+  land:       { ar: 'أرض فضاء',      sprite: 'villa',        cat: null,         cap: 4, price: 6000,  mult: 1.05, desc: 'أرض مفتوحة تعرض فيها أي قطعة — زيادة بسيطة في القيمة.' },
+  jewelry:    { ar: 'متجر مجوهرات',  sprite: 'diamondring',  cat: 'gold',       cap: 6, price: 26000, mult: 1.35, desc: 'واجهة زجاجية تُبرز الذهب والمجوهرات.' },
+  showroom:   { ar: 'معرض سيارات',   sprite: 'sportscar',    cat: 'cars',       cap: 5, price: 42000, mult: 1.40, desc: 'صالة عرض بإضاءة تُظهر السيارات الفاخرة.' },
+  gallery:    { ar: 'صالة عرض فنية', sprite: 'painting',     cat: 'art',        cap: 6, price: 31000, mult: 1.35, desc: 'جدران بيضاء وإضاءة موجّهة للوحات والمنحوتات.' },
+  museum:     { ar: 'متحف التحف',    sprite: 'vase',         cat: 'antiques',   cap: 6, price: 29000, mult: 1.35, desc: 'خزائن محكمة تحفظ التحف النادرة.' },
+  watchvault: { ar: 'خزنة الساعات',  sprite: 'watch',        cat: 'watches',    cap: 7, price: 33000, mult: 1.38, desc: 'خزنة مناخية تحفظ الساعات الفاخرة.' },
+  treasury:   { ar: 'خزنة الكنوز',   sprite: 'chest',        cat: 'treasures',  cap: 5, price: 62000, mult: 1.50, desc: 'أعلى زيادة في القيمة — للكنوز فقط.' },
+  realty:     { ar: 'مكتب عقارات',   sprite: 'palace',       cat: 'realestate', cap: 5, price: 46000, mult: 1.42, desc: 'مكتب يدير محفظة عقاراتك.' },
 };
 
 /** Each extra copy of the same venue costs 70% more than the last. */
@@ -228,6 +228,12 @@ export async function migrate() {
       await c.query('INSERT INTO wallets(user_id,balance) VALUES($1,$2) ON CONFLICT (user_id) DO NOTHING', [id, 1e12]);
     }
     await c.query('UPDATE users SET paddle=100+floor(random()*900)::int WHERE paddle IS NULL');
+    // v4.1: capacities were raised. Existing plots stored the old cap at
+    // purchase time, so lift them — GREATEST means this only ever buffs and
+    // is safe to re-run on every boot.
+    for (const [vKey, vDef] of Object.entries(VENUES)) {
+      await c.query('UPDATE city_plots SET cap = GREATEST(cap, $1) WHERE venue = $2', [vDef.cap, vKey]);
+    }
     // Real players default to the player character; they can change it later.
     await c.query("UPDATE users SET sprite='char_player' WHERE sprite IS NULL AND role<>'bot'");
     // Retire old single-item auctions nobody has bid on.
