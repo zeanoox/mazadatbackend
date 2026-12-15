@@ -8,8 +8,8 @@ const BID_GAP_MS = 400;   // per-player bid rate limit
 const rooms = new Map();  // auctionId -> Set<ws>
 const lastBid = new Map();
 
-const ROOM_SQL = `SELECT a.*, i.name item_name, i.icon, i.rarity, i.category, i.value, i.description,
-  u.username top_name, u.avatar top_avatar, u.paddle top_paddle, w.username winner_name, w.avatar winner_avatar FROM auctions a JOIN items i ON i.id=a.item_id
+const ROOM_SQL = `SELECT a.*, i.name item_name, i.icon, i.sprite, i.rarity, i.category, i.value, i.description,
+  u.username top_name, u.avatar top_avatar, u.sprite top_sprite, u.paddle top_paddle, w.username winner_name, w.avatar winner_avatar, w.sprite winner_sprite FROM auctions a JOIN items i ON i.id=a.item_id
   LEFT JOIN users u ON u.id=a.top_bidder LEFT JOIN users w ON w.id=a.winner_id WHERE a.id=$1`;
 
 export async function roomState(aid) {
@@ -17,13 +17,13 @@ export async function roomState(aid) {
   if (!a) return null;
   const done = a.status !== 'open';
   const [bids, items, bots, humans] = await Promise.all([
-    q('SELECT u.username name, u.avatar, u.paddle, (u.role=\'bot\') bot, b.amount, b.created_at at FROM bids b JOIN users u ON u.id=b.user_id WHERE b.auction_id=$1 ORDER BY b.created_at DESC LIMIT 20', [aid]),
-    q('SELECT ai.slot, ai.visible, ai.condition, ai.value, i.name, i.icon, i.rarity, i.category FROM auction_items ai JOIN items i ON i.id=ai.item_id WHERE ai.auction_id=$1 ORDER BY ai.slot', [aid]),
-    q('SELECT u.username name, u.avatar, u.paddle FROM auction_bots ab JOIN users u ON u.id=ab.bot_id WHERE ab.auction_id=$1 ORDER BY u.paddle', [aid]),
-    q("SELECT DISTINCT u.username name, u.avatar, u.paddle FROM bids b JOIN users u ON u.id=b.user_id WHERE b.auction_id=$1 AND u.role<>'bot'", [aid]),
+    q('SELECT u.username name, u.avatar, u.sprite, u.paddle, (u.role=\'bot\') bot, b.amount, b.created_at at FROM bids b JOIN users u ON u.id=b.user_id WHERE b.auction_id=$1 ORDER BY b.created_at DESC LIMIT 20', [aid]),
+    q('SELECT ai.slot, ai.visible, ai.condition, ai.value, i.name, i.icon, i.sprite, i.rarity, i.category FROM auction_items ai JOIN items i ON i.id=ai.item_id WHERE ai.auction_id=$1 ORDER BY ai.slot', [aid]),
+    q('SELECT u.username name, u.avatar, u.sprite, u.paddle FROM auction_bots ab JOIN users u ON u.id=ab.bot_id WHERE ab.auction_id=$1 ORDER BY u.paddle', [aid]),
+    q("SELECT DISTINCT u.username name, u.avatar, u.sprite, u.paddle FROM bids b JOIN users u ON u.id=b.user_id WHERE b.auction_id=$1 AND u.role<>'bot'", [aid]),
   ]);
   // Hidden items stay secret until the auction ends; values are never sent before that.
-  const lot = items.map((i) => (done ? { ...i, cond_ar: CONDITIONS[i.condition]?.ar } : i.visible ? { slot: i.slot, visible: true, name: i.name, icon: i.icon, rarity: i.rarity } : { slot: i.slot, visible: false }));
+  const lot = items.map((i) => (done ? { ...i, cond_ar: CONDITIONS[i.condition]?.ar } : i.visible ? { slot: i.slot, visible: true, name: i.name, icon: i.icon, sprite: i.sprite, rarity: i.rarity } : { slot: i.slot, visible: false }));
   const { top_bidder, winner_id, created_at, total_value, ...pub } = a;
   if (done) pub.total_value = total_value;
   delete pub.item_id;

@@ -64,26 +64,26 @@ const audit = (c, actor, action, details) => c.query('INSERT INTO audit_logs(id,
 
 const AUCTION_SELECT = `SELECT a.id,a.item_id,a.start_price,a.increment,a.starts_at,a.ends_at,a.status,a.current_bid,a.bids_count,a.bidders,a.final_price,a.featured,
   a.lot_type,a.location,a.est_min,a.est_max,CASE WHEN a.status<>'open' THEN a.total_value END total_value,
-  i.name item_name,i.icon,i.rarity,i.category,i.value,u.username top_name,u.avatar top_avatar,w.username winner_name,w.avatar winner_avatar
+  i.name item_name,i.icon,i.sprite,i.rarity,i.category,i.value,u.username top_name,u.avatar top_avatar,u.sprite top_sprite,w.username winner_name,w.avatar winner_avatar,w.sprite winner_sprite
   FROM auctions a JOIN items i ON i.id=a.item_id LEFT JOIN users u ON u.id=a.top_bidder LEFT JOIN users w ON w.id=a.winner_id`;
 
 // Strip anything that would reveal a lot's hidden contents and attach the visible preview.
 async function publicAuctions(rows) {
   if (!rows.length) return rows;
-  const items = await q('SELECT ai.auction_id, ai.slot, ai.visible, i.icon, i.rarity FROM auction_items ai JOIN items i ON i.id=ai.item_id WHERE ai.auction_id = ANY($1) ORDER BY ai.slot', [rows.map((r) => r.id)]);
+  const items = await q('SELECT ai.auction_id, ai.slot, ai.visible, i.icon, i.sprite, i.rarity FROM auction_items ai JOIN items i ON i.id=ai.item_id WHERE ai.auction_id = ANY($1) ORDER BY ai.slot', [rows.map((r) => r.id)]);
   return rows.map((a) => {
     const out = { ...a };
     delete out.item_id;
     if (a.lot_type !== 'item') {
-      for (const k of ['value', 'item_name', 'icon', 'rarity', 'category']) delete out[k];
-      out.preview = items.filter((i) => i.auction_id === a.id).map((i) => (i.visible || a.status !== 'open' ? { icon: i.icon, rarity: i.rarity } : { hidden: true }));
+      for (const k of ['value', 'item_name', 'icon', 'sprite', 'rarity', 'category']) delete out[k];
+      out.preview = items.filter((i) => i.auction_id === a.id).map((i) => (i.visible || a.status !== 'open' ? { icon: i.icon, sprite: i.sprite, rarity: i.rarity } : { hidden: true }));
     }
     return out;
   });
 }
 
 async function me(uid) {
-  const u = await one(`SELECT u.id,u.username,u.email,u.avatar,u.paddle,u.xp,u.role,u.last_daily,u.daily_streak,u.created_at,w.balance,w.reserved,
+  const u = await one(`SELECT u.id,u.username,u.email,u.avatar,u.sprite,u.paddle,u.xp,u.role,u.last_daily,u.daily_streak,u.created_at,w.balance,w.reserved,
     (SELECT COUNT(*)::int FROM user_inventory WHERE user_id=u.id AND sold_at IS NULL) items, (SELECT COUNT(*)::int FROM auctions WHERE winner_id=u.id) wins,
     (SELECT COUNT(DISTINCT auction_id)::int FROM bids WHERE user_id=u.id) joined,
     (SELECT COALESCE(SUM(COALESCE(v.value,i.value)),0)::bigint FROM user_inventory v JOIN items i ON i.id=v.item_id WHERE v.user_id=u.id AND v.sold_at IS NULL) collection_value
@@ -106,9 +106,9 @@ async function api(req, path, url, body, ip) {
 
   if (path === '/api/health') return { ok: true, time: Date.now() };
   if (path === '/api/meta') return { rarities: RARITIES, conditions: CONDITIONS, packages: PACKAGES,
-    lots: Object.fromEntries(Object.entries(LOTS).map(([k, l]) => [k, { ar: l.ar, icon: l.icon, slots: l.slots }])),
-    stages: STAGES.map(({ key, ar, icon, lots, goal, c1, c2 }) => ({ key, ar, icon, lots, goal, c1, c2 })),
-    categories: Object.fromEntries(Object.entries(CATEGORIES).map(([k, c]) => [k, { ar: c.ar, icon: c.icon || c.bases[0][2] }])) };
+    lots: Object.fromEntries(Object.entries(LOTS).map(([k, l]) => [k, { ar: l.ar, icon: l.icon, sprite: l.sprite, slots: l.slots }])),
+    stages: STAGES.map(({ key, ar, icon, sprite, lon, lat, lots, goal, c1, c2 }) => ({ key, ar, icon, sprite, lon, lat, lots, goal, c1, c2 })),
+    categories: Object.fromEntries(Object.entries(CATEGORIES).map(([k, c]) => [k, { ar: c.ar, icon: c.icon || c.bases[0][2], sprite: c.bases[0] && c.bases[0][3] }])) };
 
   // ---- auth
   if (path === '/api/auth/register' && M === 'POST') {
@@ -165,19 +165,19 @@ async function api(req, path, url, body, ip) {
   if ((m = path.match(/^\/api\/auctions\/([\w-]+)$/)) && M === 'GET') return (await publicAuctions(await q(`${AUCTION_SELECT} WHERE a.id=$1`, [m[1]])))[0] || fail(404, 'المزاد غير موجود');
   if (path === '/api/leaderboard') {
     const sql = {
-      wins: `SELECT u.username,u.avatar,u.xp,COUNT(a.id)::int score FROM users u JOIN auctions a ON a.winner_id=u.id WHERE u.role<>'bot' GROUP BY u.id ORDER BY score DESC LIMIT 50`,
-      level: `SELECT username,avatar,xp,xp score FROM users WHERE status='active' AND role<>'bot' ORDER BY xp DESC LIMIT 50`,
-      value: `SELECT u.username,u.avatar,u.xp,SUM(COALESCE(v.value,i.value))::bigint score FROM users u JOIN user_inventory v ON v.user_id=u.id AND v.sold_at IS NULL JOIN items i ON i.id=v.item_id WHERE u.role<>'bot' GROUP BY u.id ORDER BY score DESC LIMIT 50`,
+      wins: `SELECT u.username,u.avatar,u.sprite,u.xp,COUNT(a.id)::int score FROM users u JOIN auctions a ON a.winner_id=u.id WHERE u.role<>'bot' GROUP BY u.id ORDER BY score DESC LIMIT 50`,
+      level: `SELECT username,avatar,sprite,xp,xp score FROM users WHERE status='active' AND role<>'bot' ORDER BY xp DESC LIMIT 50`,
+      value: `SELECT u.username,u.avatar,u.sprite,u.xp,SUM(COALESCE(v.value,i.value))::bigint score FROM users u JOIN user_inventory v ON v.user_id=u.id AND v.sold_at IS NULL JOIN items i ON i.id=v.item_id WHERE u.role<>'bot' GROUP BY u.id ORDER BY score DESC LIMIT 50`,
     }[url.searchParams.get('by') || 'wins'] || fail(400, 'bad');
     return (await q(sql)).map((r) => ({ ...r, level: levelOf(r.xp) }));
   }
   if ((m = path.match(/^\/api\/users\/([^/]+)$/)) && M === 'GET') {
-    const u = await one('SELECT id,username,avatar,xp,created_at FROM users WHERE lower(username)=lower($1)', [decodeURIComponent(m[1])]) || fail(404, 'اللاعب غير موجود');
-    const items = await q('SELECT i.id,i.name,i.icon,i.rarity,i.category,COALESCE(v.value,i.value) value,v.condition,v.price,v.acquired_at FROM user_inventory v JOIN items i ON i.id=v.item_id WHERE v.user_id=$1 AND v.sold_at IS NULL ORDER BY COALESCE(v.value,i.value) DESC', [u.id]);
+    const u = await one('SELECT id,username,avatar,sprite,xp,created_at FROM users WHERE lower(username)=lower($1)', [decodeURIComponent(m[1])]) || fail(404, 'اللاعب غير موجود');
+    const items = await q('SELECT i.id,i.name,i.icon,i.sprite,i.rarity,i.category,COALESCE(v.value,i.value) value,v.condition,v.price,v.acquired_at FROM user_inventory v JOIN items i ON i.id=v.item_id WHERE v.user_id=$1 AND v.sold_at IS NULL ORDER BY COALESCE(v.value,i.value) DESC', [u.id]);
     const wins = (await one('SELECT COUNT(*)::int n FROM auctions WHERE winner_id=$1', [u.id])).n;
-    return { username: u.username, avatar: u.avatar, level: levelOf(u.xp), xp: u.xp, created_at: u.created_at, items, wins, collection_value: items.reduce((s, i) => s + i.value, 0) };
+    return { username: u.username, avatar: u.avatar, sprite: u.sprite, level: levelOf(u.xp), xp: u.xp, created_at: u.created_at, items, wins, collection_value: items.reduce((s, i) => s + i.value, 0) };
   }
-  if (path === '/api/items' && M === 'GET') return q('SELECT id,name,icon,rarity,category,value FROM items WHERE active ORDER BY category,value');
+  if (path === '/api/items' && M === 'GET') return q('SELECT id,name,icon,sprite,rarity,category,value FROM items WHERE active ORDER BY category,value');
 
   // ---- authenticated
   const user = await authUser(token);
@@ -190,6 +190,8 @@ async function api(req, path, url, body, ip) {
   if (path === '/api/me' && M === 'PATCH') {
     const avatar = [...String(body.avatar || '')].slice(0, 2).join('');
     if (avatar) await q('UPDATE users SET avatar=$1 WHERE id=$2', [avatar, user.id]);
+    const CHARS = ['char_player', 'char_ghutra', 'char_hijab', 'char_cap', 'char_suit'];
+    if (CHARS.includes(body.sprite)) await q('UPDATE users SET sprite=$1 WHERE id=$2', [body.sprite, user.id]);
     return me(user.id);
   }
   if (path === '/api/daily' && M === 'POST') {
@@ -208,7 +210,7 @@ async function api(req, path, url, body, ip) {
     } catch (e) { if (e.code === '23505') fail(409, 'لقد استلمت مكافأة اليوم بالفعل'); throw e; }
     return { amount: amt, streak, user: await me(user.id) };
   }
-  if (path === '/api/inventory' && M === 'GET') return q('SELECT v.id,i.id item_id,i.name,i.icon,i.rarity,i.category,COALESCE(v.value,i.value) value,v.condition,i.description,v.price,v.acquired_at,v.sold_at,v.sold_price,v.auction_id FROM user_inventory v JOIN items i ON i.id=v.item_id WHERE v.user_id=$1 ORDER BY v.acquired_at DESC, COALESCE(v.value,i.value) DESC', [user.id]);
+  if (path === '/api/inventory' && M === 'GET') return q('SELECT v.id,i.id item_id,i.name,i.icon,i.sprite,i.rarity,i.category,COALESCE(v.value,i.value) value,v.condition,i.description,v.price,v.acquired_at,v.sold_at,v.sold_price,v.auction_id FROM user_inventory v JOIN items i ON i.id=v.item_id WHERE v.user_id=$1 ORDER BY v.acquired_at DESC, COALESCE(v.value,i.value) DESC', [user.id]);
   if (path === '/api/inventory/sell' && M === 'POST') {
     const ids = [...new Set((Array.isArray(body.ids) ? body.ids : []).map(String))].slice(0, 100);
     if (!ids.length) fail(400, 'اختر عناصر للبيع');
@@ -229,12 +231,12 @@ async function api(req, path, url, body, ip) {
   }
   if (path === '/api/wallet/transactions') return q('SELECT id,type,amount,prev_balance,new_balance,ref_id,created_at FROM wallet_transactions WHERE user_id=$1 ORDER BY created_at DESC LIMIT 100', [user.id]);
   if (path === '/api/history') {
-    return q(`SELECT a.id,a.lot_type,a.location,CASE WHEN a.lot_type='item' THEN i.name END item_name,CASE WHEN a.lot_type='item' THEN i.icon END icon,a.status,a.ends_at,a.final_price,CASE WHEN a.status<>'open' THEN a.total_value END total_value,MAX(b.amount) my_bid,COUNT(b.id)::int my_bids,(a.winner_id IS NOT NULL AND a.winner_id=$1) won
+    return q(`SELECT a.id,a.lot_type,a.location,CASE WHEN a.lot_type='item' THEN i.name END item_name,CASE WHEN a.lot_type='item' THEN i.icon END icon,CASE WHEN a.lot_type='item' THEN i.sprite END sprite,a.status,a.ends_at,a.final_price,CASE WHEN a.status<>'open' THEN a.total_value END total_value,MAX(b.amount) my_bid,COUNT(b.id)::int my_bids,(a.winner_id IS NOT NULL AND a.winner_id=$1) won
       FROM bids b JOIN auctions a ON a.id=b.auction_id JOIN items i ON i.id=a.item_id WHERE b.user_id=$1 GROUP BY a.id,i.id ORDER BY MAX(b.created_at) DESC LIMIT 50`, [user.id]);
   }
   if (path === '/api/shop/packages') return PACKAGES.map((p) => ({ ...p, available: false, note: 'الشراء متاح قريباً عبر تطبيق أندرويد (Google Play)' }));
 
-  if (path === '/api/friends' && M === 'GET') return (await q('SELECT u.username,u.avatar,u.xp FROM friends f JOIN users u ON u.id=f.friend_id WHERE f.user_id=$1 ORDER BY f.created_at DESC', [user.id])).map((r) => ({ ...r, level: levelOf(r.xp) }));
+  if (path === '/api/friends' && M === 'GET') return (await q('SELECT u.username,u.avatar,u.sprite,u.xp FROM friends f JOIN users u ON u.id=f.friend_id WHERE f.user_id=$1 ORDER BY f.created_at DESC', [user.id])).map((r) => ({ ...r, level: levelOf(r.xp) }));
   if (path === '/api/friends' && M === 'POST') {
     const f = await one('SELECT id FROM users WHERE lower(username)=lower($1)', [String(body.username || '')]);
     if (!f || f.id === user.id) fail(404, 'اللاعب غير موجود');
@@ -282,14 +284,14 @@ async function api(req, path, url, body, ip) {
     }
     if (path === '/api/admin/items' && M === 'GET') return (await q('SELECT * FROM items ORDER BY id')).map((i) => ({ ...i, active: i.active ? 1 : 0 }));
     if (path === '/api/admin/items' && M === 'POST') {
-      const { name, description = '', category, rarity, value, icon = '🎁' } = body;
+      const { name, description = '', category, rarity, value, icon = '🎁', sprite = null } = body;
       if (!name || !CATEGORIES[category] || !RARITIES[rarity] || !(value > 0)) fail(400, 'بيانات العنصر غير مكتملة');
-      return one('INSERT INTO items(name,description,category,rarity,value,icon) VALUES($1,$2,$3,$4,$5,$6) RETURNING id', [name, description, category, rarity, Math.floor(value), icon]);
+      return one('INSERT INTO items(name,description,category,rarity,value,icon,sprite) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id', [name, description, category, rarity, Math.floor(value), icon, sprite]);
     }
     if ((m = path.match(/^\/api\/admin\/items\/(\d+)$/)) && M === 'PATCH') {
       const cur = await one('SELECT * FROM items WHERE id=$1', [m[1]]) || fail(404, 'غير موجود');
       const n = { ...cur, ...body };
-      await q('UPDATE items SET name=$1,description=$2,rarity=$3,value=$4,icon=$5,active=$6 WHERE id=$7', [n.name, n.description, n.rarity, Math.floor(n.value), n.icon, !!n.active, cur.id]);
+      await q('UPDATE items SET name=$1,description=$2,rarity=$3,value=$4,icon=$5,active=$6,sprite=$7 WHERE id=$8', [n.name, n.description, n.rarity, Math.floor(n.value), n.icon, !!n.active, n.sprite ?? null, cur.id]);
       return { ok: true };
     }
     if (path === '/api/admin/auctions' && M === 'POST' && body.lot_type) {

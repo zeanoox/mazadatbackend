@@ -20,6 +20,26 @@ Server-authoritative backend for the Mazadat Arabic real-time auction game.
 - The server owns the timer. A 1-second sweep settles finished auctions, and bids in the last 15 seconds extend the timer (anti-sniping).
 - A 30-second loop keeps at least 4 live and 4 upcoming auctions in the lobby.
 
+## Art (v3)
+
+Every item, user, city and lot type now carries a **`sprite`** key naming a 3D
+render in the web client (`public/art/<sprite>.webp`), alongside the original
+emoji `icon` / `avatar`.
+
+The emoji columns are **kept on purpose**:
+
+- the Android build and any older web client still read them;
+- the web client falls back to the emoji if a render 404s, so a partial art
+  deploy degrades to the old look instead of showing blank squares.
+
+The migration is additive — `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` plus a
+backfill that sets `sprite` on rows seeded before v3. Nothing is dropped or
+rewritten, so it is safe to run against live data and safe to roll back by
+deploying the previous build.
+
+`stages` also carry real `lon`/`lat` now, so the client projects cities onto a
+geographically accurate map instead of hand-tuned x/y percentages.
+
 ## Environment
 | Variable | Purpose |
 |---|---|

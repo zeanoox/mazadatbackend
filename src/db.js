@@ -53,14 +53,19 @@ ALTER TABLE user_inventory ADD COLUMN IF NOT EXISTS condition TEXT;
 ALTER TABLE user_inventory ADD COLUMN IF NOT EXISTS value BIGINT;
 ALTER TABLE user_inventory ADD COLUMN IF NOT EXISTS sold_at BIGINT;
 ALTER TABLE user_inventory ADD COLUMN IF NOT EXISTS sold_price BIGINT;
+-- v3: rendered art. 'sprite' names a 3D render in the web client's /art folder.
+-- The emoji columns are deliberately KEPT: older clients and the Android build
+-- still read them, and they are the fallback if a render is ever missing.
+ALTER TABLE items ADD COLUMN IF NOT EXISTS sprite TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS sprite TEXT;
 `;
 
 export const LOTS = {
-  suitcase:  { ar: 'حقيبة سفر مفقودة', icon: '🧳', slots: [3, 4], level: 1, w: 30, mix: { junk: 45, common: 40, uncommon: 12, rare: 3 } },
-  garage:    { ar: 'كراج قديم',        icon: '🏚️', slots: [4, 5], level: 1, w: 30, mix: { junk: 50, common: 35, uncommon: 12, rare: 3 } },
-  container: { ar: 'حاوية شحن',        icon: '🚢', slots: [5, 6], level: 3, w: 20, mix: { junk: 35, common: 30, uncommon: 22, rare: 10, epic: 3 } },
-  warehouse: { ar: 'مستودع مهجور',     icon: '🏭', slots: [6, 7], level: 5, w: 13, mix: { junk: 20, common: 15, uncommon: 28, rare: 25, epic: 10, legendary: 2 } },
-  villa:     { ar: 'فيلا مهجورة',      icon: '🏰', slots: [7, 8], level: 8, w: 7,  mix: { junk: 12, uncommon: 20, rare: 30, epic: 25, legendary: 10, mythical: 3 } },
+  suitcase:  { ar: 'حقيبة سفر مفقودة', icon: '🧳', sprite: 'suitcase', slots: [3, 4], level: 1, w: 30, mix: { junk: 45, common: 40, uncommon: 12, rare: 3 } },
+  garage:    { ar: 'كراج قديم',        icon: '🏚️', sprite: 'garage', slots: [4, 5], level: 1, w: 30, mix: { junk: 50, common: 35, uncommon: 12, rare: 3 } },
+  container: { ar: 'حاوية شحن',        icon: '🚢', sprite: 'container', slots: [5, 6], level: 3, w: 20, mix: { junk: 35, common: 30, uncommon: 22, rare: 10, epic: 3 } },
+  warehouse: { ar: 'مستودع مهجور',     icon: '🏭', sprite: 'warehouse', slots: [6, 7], level: 5, w: 13, mix: { junk: 20, common: 15, uncommon: 28, rare: 25, epic: 10, legendary: 2 } },
+  villa:     { ar: 'فيلا مهجورة',      icon: '🏰', sprite: 'villa', slots: [7, 8], level: 8, w: 7,  mix: { junk: 12, uncommon: 20, rare: 30, epic: 25, legendary: 10, mythical: 3 } },
 };
 export const CONDITIONS = {
   damaged: { ar: 'متضررة', m: 0.6, w: 20 },
@@ -69,14 +74,14 @@ export const CONDITIONS = {
 };
 // World map: each city is a stage. Win `goal` lots in a city to unlock the next one.
 export const STAGES = [
-  { key: 'riyadh',     ar: 'الرياض',        icon: '🏜️', lots: ['suitcase', 'garage'],              goal: 3, x: 64, y: 58, c1: '#ffb627', c2: '#ff7a00' },
-  { key: 'jeddah',     ar: 'جدة',           icon: '⛵', lots: ['suitcase', 'garage', 'container'], goal: 3, x: 44, y: 74, c1: '#3fd3ff', c2: '#1f7ae0' },
-  { key: 'kuwait',     ar: 'الكويت',        icon: '🗼', lots: ['garage', 'container'],             goal: 4, x: 72, y: 32, c1: '#7be36b', c2: '#1d9a37' },
-  { key: 'doha',       ar: 'الدوحة',        icon: '🏟️', lots: ['container', 'warehouse'],          goal: 4, x: 86, y: 50, c1: '#c86bff', c2: '#7a2bd6' },
-  { key: 'dubai',      ar: 'دبي',           icon: '🏙️', lots: ['container', 'warehouse'],          goal: 5, x: 88, y: 76, c1: '#35e0cf', c2: '#128f86' },
-  { key: 'cairo',      ar: 'القاهرة',       icon: '🔺', lots: ['warehouse', 'villa'],              goal: 5, x: 28, y: 48, c1: '#ffd04d', c2: '#c98b16' },
-  { key: 'beirut',     ar: 'بيروت',         icon: '🌲', lots: ['warehouse', 'villa'],              goal: 6, x: 40, y: 20, c1: '#ff7aa8', c2: '#d1306b' },
-  { key: 'casablanca', ar: 'الدار البيضاء', icon: '🕌', lots: ['villa'],                           goal: 8, x: 10, y: 30, c1: '#ff6b4a', c2: '#b8321a' },
+  { key: 'riyadh',     ar: 'الرياض',        icon: '🏜️', sprite: 'city_riyadh', lon: 46.68, lat: 24.71, lots: ['suitcase', 'garage'],              goal: 3, x: 64, y: 58, c1: '#ffb627', c2: '#ff7a00' },
+  { key: 'jeddah',     ar: 'جدة',           icon: '⛵', sprite: 'city_jeddah', lon: 39.19, lat: 21.49, lots: ['suitcase', 'garage', 'container'], goal: 3, x: 44, y: 74, c1: '#3fd3ff', c2: '#1f7ae0' },
+  { key: 'kuwait',     ar: 'الكويت',        icon: '🗼', sprite: 'city_kuwait', lon: 47.98, lat: 29.38, lots: ['garage', 'container'],             goal: 4, x: 72, y: 32, c1: '#7be36b', c2: '#1d9a37' },
+  { key: 'doha',       ar: 'الدوحة',        icon: '🏟️', sprite: 'city_doha', lon: 51.53, lat: 25.29, lots: ['container', 'warehouse'],          goal: 4, x: 86, y: 50, c1: '#c86bff', c2: '#7a2bd6' },
+  { key: 'dubai',      ar: 'دبي',           icon: '🏙️', sprite: 'city_dubai', lon: 55.27, lat: 25.2, lots: ['container', 'warehouse'],          goal: 5, x: 88, y: 76, c1: '#35e0cf', c2: '#128f86' },
+  { key: 'cairo',      ar: 'القاهرة',       icon: '🔺', sprite: 'city_cairo', lon: 31.24, lat: 30.04, lots: ['warehouse', 'villa'],              goal: 5, x: 28, y: 48, c1: '#ffd04d', c2: '#c98b16' },
+  { key: 'beirut',     ar: 'بيروت',         icon: '🌲', sprite: 'city_beirut', lon: 35.5, lat: 33.89, lots: ['warehouse', 'villa'],              goal: 6, x: 40, y: 20, c1: '#ff7aa8', c2: '#d1306b' },
+  { key: 'casablanca', ar: 'الدار البيضاء', icon: '🕌', sprite: 'city_casablanca', lon: -7.59, lat: 33.57, lots: ['villa'],                           goal: 8, x: 10, y: 30, c1: '#ff6b4a', c2: '#b8321a' },
 ];
 export const stageOf = (key) => STAGES.find((s) => s.key === key);
 
@@ -93,11 +98,24 @@ export async function stageProgress(uid) {
   });
 }
 export const BOTS = [
-  ['أبو فهد', '👨🏻‍🦳', 23], ['أم خالد', '👩🏻‍🦰', 1], ['سالم', '🧔🏽', 9], ['الحاج منصور', '👳🏽‍♂️', 6], ['ريم', '🧕🏻', 3], ['جاسم', '👨🏽‍🔧', 41],
-  ['نورة', '👩🏼‍💼', 17], ['العم رشيد', '👴🏾', 52], ['ليلى', '👱🏻‍♀️', 88], ['طارق', '🕵🏽‍♂️', 12], ['مها', '👩🏽‍🎨', 64], ['حمدان', '🤠', 77],
+  ['أبو فهد', '👨🏻‍🦳', 23, 'char_ghutra'],
+  ['أم خالد', '👩🏻‍🦰', 1, 'char_hijab'],
+  ['سالم', '🧔🏽', 9, 'char_cap'],
+  ['الحاج منصور', '👳🏽‍♂️', 6, 'char_suit'],
+  ['ريم', '🧕🏻', 3, 'char_hijab'],
+  ['جاسم', '👨🏽‍🔧', 41, 'char_ghutra'],
+  ['نورة', '👩🏼‍💼', 17, 'char_hijab'],
+  ['العم رشيد', '👴🏾', 52, 'char_suit'],
+  ['ليلى', '👱🏻‍♀️', 88, 'char_hijab'],
+  ['طارق', '🕵🏽‍♂️', 12, 'char_ghutra'],
+  ['مها', '👩🏽‍🎨', 64, 'char_hijab'],
+  ['حمدان', '🤠', 77, 'char_suit'],
 ];
-const JUNK = [['كرسي خشبي قديم', '🪑'], ['راديو عتيق', '📻'], ['صندوق كتب مستعملة', '📚'], ['دراجة هوائية صدئة', '🚲'], ['تلفاز قديم', '📺'], ['هاتف أرضي', '☎️'],
-  ['آلة كاتبة', '⌨️'], ['مكواة قديمة', '🧺'], ['صندوق أدوات', '🧰'], ['إطار سيارة', '🛞'], ['مظلة مكسورة', '☂️'], ['كاميرا فيلم', '📷'], ['جيتار قديم', '🎸'], ['حقيبة جلدية', '👜'], ['ساعة حائط', '🕰️']];
+const JUNK = [['كرسي خشبي قديم', '🪑', 'woodenchair'], ['راديو عتيق', '📻', 'radio'], ['صندوق كتب مستعملة', '📚', 'bookbox'],
+  ['دراجة هوائية صدئة', '🚲', 'bicycle'], ['تلفاز قديم', '📺', 'oldtv'], ['هاتف أرضي', '☎️', 'landline'],
+  ['آلة كاتبة', '⌨️', 'typewriter'], ['مكواة قديمة', '🧺', 'flatiron'], ['صندوق أدوات', '🧰', 'toolbox'],
+  ['إطار سيارة', '🛞', 'tyre'], ['مظلة مكسورة', '☂️', 'umbrella'], ['كاميرا فيلم', '📷', 'filmcamera'],
+  ['جيتار قديم', '🎸', 'guitar'], ['حقيبة جلدية', '👜', 'leatherbag'], ['ساعة حائط', '🕰️', 'wallclock']];
 
 export const RARITIES = {
   junk:      { ar: 'خردة',     min: 50,    max: 400,    label: '',          w: 0,  xp: 0 },
@@ -110,14 +128,14 @@ export const RARITIES = {
 };
 
 export const CATEGORIES = {
-  cars:       { ar: 'سيارات فاخرة', bases: [['سيارة رياضية', 1, '🏎️'], ['سيارة سباق', 1, '🏁'], ['ليموزين', 0, '🚘'], ['جيب صحراوي', 0, '🚙'], ['كوبيه مكشوفة', 1, '🚗'], ['دراجة نارية فاخرة', 1, '🏍️']] },
-  gold:       { ar: 'ذهب ومجوهرات', bases: [['خاتم ألماس', 0, '💍'], ['عقد لؤلؤ', 0, '📿'], ['سوار ذهب', 0, '🪙'], ['تاج مرصع', 0, '👑'], ['قلادة زمرد', 1, '💚'], ['سبيكة ذهب', 1, '🥇']] },
-  watches:    { ar: 'ساعات فاخرة', bases: [['ساعة يد سويسرية', 1, '⌚'], ['ساعة جيب', 1, '🕰️'], ['ساعة غواص', 1, '🌊'], ['ساعة كرونوغراف', 1, '⏱️'], ['ساعة هيكلية', 1, '⚙️'], ['ساعة مرصعة', 1, '✨']] },
-  realestate: { ar: 'عقارات افتراضية', bases: [['قصر', 0, '🏰'], ['فيلا شاطئية', 1, '🏖️'], ['برج سكني', 0, '🏙️'], ['جزيرة خاصة', 1, '🏝️'], ['شاليه جبلي', 0, '🏔️'], ['قلعة', 1, '🏯']] },
-  antiques:   { ar: 'تحف نادرة', bases: [['مزهرية خزفية', 1, '🏺'], ['سيف دمشقي', 0, '⚔️'], ['مخطوطة قديمة', 1, '📜'], ['عملة أثرية', 1, '🪙'], ['إبريق نحاسي', 0, '🫖'], ['سجادة فارسية', 1, '🧶']] },
-  art:        { ar: 'فن ومقتنيات', bases: [['لوحة زيتية', 1, '🖼️'], ['تمثال برونزي', 0, '🗿'], ['لوحة خط عربي', 1, '🖋️'], ['منحوتة رخامية', 1, '🏛️'], ['فسيفساء', 1, '🎨'], ['طابع بريدي نادر', 0, '📮']] },
+  cars:       { ar: 'سيارات فاخرة', bases: [['سيارة رياضية', 1, '🏎️', 'sportscar'], ['سيارة سباق', 1, '🏁', 'racecar'], ['ليموزين', 0, '🚘', 'limousine'], ['جيب صحراوي', 0, '🚙', 'suv'], ['كوبيه مكشوفة', 1, '🚗', 'convertible'], ['دراجة نارية فاخرة', 1, '🏍️', 'motorbike']] },
+  gold:       { ar: 'ذهب ومجوهرات', bases: [['خاتم ألماس', 0, '💍', 'diamondring'], ['عقد لؤلؤ', 0, '📿', 'pearlnecklace'], ['سوار ذهب', 0, '🪙', 'goldbracelet'], ['تاج مرصع', 0, '👑', 'crown'], ['قلادة زمرد', 1, '💚', 'emeraldnecklace'], ['سبيكة ذهب', 1, '🥇', 'goldbar']] },
+  watches:    { ar: 'ساعات فاخرة', bases: [['ساعة يد سويسرية', 1, '⌚', 'watch'], ['ساعة جيب', 1, '🕰️', 'pocketwatch'], ['ساعة غواص', 1, '🌊', 'diverwatch'], ['ساعة كرونوغراف', 1, '⏱️', 'chronograph'], ['ساعة هيكلية', 1, '⚙️', 'skeletonwatch'], ['ساعة مرصعة', 1, '✨', 'jewelwatch']] },
+  realestate: { ar: 'عقارات افتراضية', bases: [['قصر', 0, '🏰', 'palace'], ['فيلا شاطئية', 1, '🏖️', 'beachvilla'], ['برج سكني', 0, '🏙️', 'tower'], ['جزيرة خاصة', 1, '🏝️', 'island'], ['شاليه جبلي', 0, '🏔️', 'chalet'], ['قلعة', 1, '🏯', 'castle']] },
+  antiques:   { ar: 'تحف نادرة', bases: [['مزهرية خزفية', 1, '🏺', 'vase'], ['سيف دمشقي', 0, '⚔️', 'sword'], ['مخطوطة قديمة', 1, '📜', 'scroll'], ['عملة أثرية', 1, '🪙', 'ancientcoin'], ['إبريق نحاسي', 0, '🫖', 'copperpot'], ['سجادة فارسية', 1, '🧶', 'carpet']] },
+  art:        { ar: 'فن ومقتنيات', bases: [['لوحة زيتية', 1, '🖼️', 'painting'], ['تمثال برونزي', 0, '🗿', 'bronzestatue'], ['لوحة خط عربي', 1, '🖋️', 'calligraphy'], ['منحوتة رخامية', 1, '🏛️', 'marblesculpture'], ['فسيفساء', 1, '🎨', 'mosaic'], ['طابع بريدي نادر', 0, '📮', 'stamp']] },
   misc:       { ar: 'أغراض متنوعة', icon: '📦', bases: [] },
-  treasures:  { ar: 'كنوز خاصة', bases: [['صندوق كنز', 0, '🧰'], ['ياقوتة حمراء', 1, '♦️'], ['لؤلؤة سوداء', 1, '⚫'], ['خريطة كنز', 1, '🗺️'], ['مصباح سحري', 0, '🪔'], ['حجر نيزكي', 0, '☄️']] },
+  treasures:  { ar: 'كنوز خاصة', bases: [['صندوق كنز', 0, '🧰', 'chest'], ['ياقوتة حمراء', 1, '♦️', 'ruby'], ['لؤلؤة سوداء', 1, '⚫', 'blackpearl'], ['خريطة كنز', 1, '🗺️', 'treasuremap'], ['مصباح سحري', 0, '🪔', 'magiclamp'], ['حجر نيزكي', 0, '☄️', 'meteorite']] },
 };
 
 // 18 rarity slots per category: each base item gets a low, mid and high tier variant.
@@ -125,15 +143,15 @@ const SLOTS = ['common', 'common', 'common', 'common', 'common', 'uncommon', 'un
 
 export function catalog() {
   const out = [];
-  for (const [name, icon] of JUNK) out.push({ name, category: 'misc', rarity: 'junk', value: 50 + ((name.length * 37) % 8) * 50, icon, description: `${name}. قد تبدو خردة، لكن هناك من يشتريها!` });
+  for (const [name, icon, sprite] of JUNK) out.push({ name, category: 'misc', rarity: 'junk', value: 50 + ((name.length * 37) % 8) * 50, icon, sprite, description: `${name}. قد تبدو خردة، لكن هناك من يشتريها!` });
   for (const [cat, c] of Object.entries(CATEGORIES)) {
-    c.bases.forEach(([base, fem, icon], b) => {
+    c.bases.forEach(([base, fem, icon, sprite], b) => {
       for (let v = 0; v < 3; v++) {
         const rarity = SLOTS[v * 6 + b];
         const r = RARITIES[rarity];
         const name = `${base} ${r.label}${fem ? 'ة' : ''}`;
         const value = Math.round((r.min + (((b * 7 + v * 3) % 10) / 10) * (r.max - r.min)) / 50) * 50;
-        out.push({ name, category: cat, rarity, value, icon, description: `${name} من فئة ${c.ar}. قطعة ${r.ar} مرغوبة لدى هواة الجمع.` });
+        out.push({ name, category: cat, rarity, value, icon, sprite, description: `${name} من فئة ${c.ar}. قطعة ${r.ar} مرغوبة لدى هواة الجمع.` });
       }
     });
   }
@@ -144,15 +162,20 @@ export async function migrate() {
   await pool.query(SCHEMA);
   await tx(async (c) => {
     for (const i of catalog()) {
-      await c.query('INSERT INTO items(name,description,category,rarity,value,icon) SELECT $1,$2,$3,$4,$5,$6 WHERE NOT EXISTS (SELECT 1 FROM items WHERE name=$1)', [i.name, i.description, i.category, i.rarity, i.value, i.icon]);
+      await c.query('INSERT INTO items(name,description,category,rarity,value,icon,sprite) SELECT $1,$2,$3,$4,$5,$6,$7 WHERE NOT EXISTS (SELECT 1 FROM items WHERE name=$1)', [i.name, i.description, i.category, i.rarity, i.value, i.icon, i.sprite]);
+      // Backfill: rows seeded before v3 have no sprite yet.
+      await c.query('UPDATE items SET sprite=$2 WHERE name=$1 AND sprite IS DISTINCT FROM $2', [i.name, i.sprite]);
     }
     // Rival bidders: server-controlled characters that compete in every lot.
-    for (const [k, [name, avatar, paddle]] of BOTS.entries()) {
+    for (const [k, [name, avatar, paddle, sprite]] of BOTS.entries()) {
       const id = `bot-${k + 1}`;
-      await c.query("INSERT INTO users(id,username,email,pass_hash,salt,avatar,role,paddle,created_at) VALUES($1,$2,$3,'!','00',$4,'bot',$5,$6) ON CONFLICT (id) DO NOTHING", [id, name, `${id}@bots.mazads.online`, avatar, paddle, Date.now()]);
+      await c.query("INSERT INTO users(id,username,email,pass_hash,salt,avatar,role,paddle,sprite,created_at) VALUES($1,$2,$3,'!','00',$4,'bot',$5,$6,$7) ON CONFLICT (id) DO NOTHING", [id, name, `${id}@bots.mazads.online`, avatar, paddle, sprite, Date.now()]);
+      await c.query('UPDATE users SET sprite=$2 WHERE id=$1 AND sprite IS NULL', [id, sprite]);
       await c.query('INSERT INTO wallets(user_id,balance) VALUES($1,$2) ON CONFLICT (user_id) DO NOTHING', [id, 1e12]);
     }
     await c.query('UPDATE users SET paddle=100+floor(random()*900)::int WHERE paddle IS NULL');
+    // Real players default to the player character; they can change it later.
+    await c.query("UPDATE users SET sprite='char_player' WHERE sprite IS NULL AND role<>'bot'");
     // Retire old single-item auctions nobody has bid on.
     await c.query("UPDATE auctions SET status='cancelled' WHERE status='open' AND top_bidder IS NULL AND (lot_type='item' OR location IS NULL OR location <> ALL($1))", [STAGES.map((st) => st.key)]);
   });
