@@ -3,7 +3,7 @@ import http from 'node:http';
 import { createHmac, pbkdf2, randomBytes, randomUUID, createHash, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { WebSocketServer } from 'ws';
-import { q, one, tx, migrate, stockLobby, createAuction, createLot, pricing, ledger, levelOf, RARITIES, CATEGORIES, LOTS, CONDITIONS, STAGES, stageProgress } from './db.js';
+import { q, one, tx, migrate, stockLobby, createAuction, createLot, pricing, ledger, levelOf, RARITIES, CATEGORIES, LOTS, CONDITIONS, STAGES, stageProgress, VENUES, priceFor } from './db.js';
 import { join, cancel, sweep, botTick } from './auctions.js';
 
 const env = process.env;
@@ -86,7 +86,7 @@ async function me(uid) {
   const u = await one(`SELECT u.id,u.username,u.email,u.avatar,u.sprite,u.paddle,u.xp,u.role,u.last_daily,u.daily_streak,u.created_at,w.balance,w.reserved,
     (SELECT COUNT(*)::int FROM user_inventory WHERE user_id=u.id AND sold_at IS NULL) items, (SELECT COUNT(*)::int FROM auctions WHERE winner_id=u.id) wins,
     (SELECT COUNT(DISTINCT auction_id)::int FROM bids WHERE user_id=u.id) joined,
-    (SELECT COALESCE(SUM(COALESCE(v.value,i.value)),0)::bigint FROM user_inventory v JOIN items i ON i.id=v.item_id WHERE v.user_id=u.id AND v.sold_at IS NULL) collection_value
+    (SELECT COALESCE(SUM(ROUND(COALESCE(v.value,i.value) * COALESCE(cp.mult,1))::bigint),0)::bigint FROM user_inventory v JOIN items i ON i.id=v.item_id LEFT JOIN plot_items pi ON pi.inv_id=v.id LEFT JOIN city_plots cp ON cp.id=pi.plot_id WHERE v.user_id=u.id AND v.sold_at IS NULL) collection_value
     FROM users u JOIN wallets w ON w.user_id=u.id WHERE u.id=$1`, [uid]);
   u.level = levelOf(u.xp); u.available = u.balance - u.reserved; u.daily_available = u.last_daily !== today();
   u.next_level_xp = 50 * u.level * u.level; u.level_xp = 50 * (u.level - 1) * (u.level - 1);
@@ -107,6 +107,7 @@ async function api(req, path, url, body, ip) {
   if (path === '/api/health') return { ok: true, time: Date.now() };
   if (path === '/api/meta') return { rarities: RARITIES, conditions: CONDITIONS, packages: PACKAGES,
     lots: Object.fromEntries(Object.entries(LOTS).map(([k, l]) => [k, { ar: l.ar, icon: l.icon, sprite: l.sprite, slots: l.slots }])),
+    venues: VENUES,
     stages: STAGES.map(({ key, ar, icon, sprite, lon, lat, lots, goal, c1, c2 }) => ({ key, ar, icon, sprite, lon, lat, lots, goal, c1, c2 })),
     categories: Object.fromEntries(Object.entries(CATEGORIES).map(([k, c]) => [k, { ar: c.ar, icon: c.icon || c.bases[0][2], sprite: c.bases[0] && c.bases[0][3] }])) };
 
@@ -210,12 +211,79 @@ async function api(req, path, url, body, ip) {
     } catch (e) { if (e.code === '23505') fail(409, 'لقد استلمت مكافأة اليوم بالفعل'); throw e; }
     return { amount: amt, streak, user: await me(user.id) };
   }
-  if (path === '/api/inventory' && M === 'GET') return q('SELECT v.id,i.id item_id,i.name,i.icon,i.sprite,i.rarity,i.category,COALESCE(v.value,i.value) value,v.condition,i.description,v.price,v.acquired_at,v.sold_at,v.sold_price,v.auction_id FROM user_inventory v JOIN items i ON i.id=v.item_id WHERE v.user_id=$1 ORDER BY v.acquired_at DESC, COALESCE(v.value,i.value) DESC', [user.id]);
+
+  // ---------------- مدينتي ----------------
+  if (path === '/api/city' && M === 'GET') {
+    const plots = await q(`SELECT cp.id, cp.venue, cp.cap, cp.mult::float mult, cp.price, cp.bought_at,
+        COALESCE(json_agg(json_build_object('inv_id', v.id, 'name', i.name, 'sprite', i.sprite, 'icon', i.icon,
+          'rarity', i.rarity, 'category', i.category,
+          'base_value', COALESCE(v.value,i.value),
+          'value', ROUND(COALESCE(v.value,i.value) * cp.mult)::bigint)
+          ORDER BY COALESCE(v.value,i.value) DESC) FILTER (WHERE v.id IS NOT NULL), '[]') items
+      FROM city_plots cp
+      LEFT JOIN plot_items pi ON pi.plot_id = cp.id
+      LEFT JOIN user_inventory v ON v.id = pi.inv_id AND v.sold_at IS NULL
+      LEFT JOIN items i ON i.id = v.item_id
+      WHERE cp.user_id = $1
+      GROUP BY cp.id ORDER BY cp.bought_at`, [user.id]);
+    const owned = {};
+    for (const p of plots) owned[p.venue] = (owned[p.venue] || 0) + 1;
+    const shop = Object.entries(VENUES).map(([key, v]) => ({
+      key, ...v, owned: owned[key] || 0, next_price: priceFor(key, owned[key] || 0),
+    }));
+    const capacity = plots.reduce((t, p) => t + p.cap, 0);
+    const used = plots.reduce((t, p) => t + p.items.length, 0);
+    const cityValue = plots.reduce((t, p) => t + p.items.reduce((x, i) => x + Number(i.value), 0), 0);
+    const baseValue = plots.reduce((t, p) => t + p.items.reduce((x, i) => x + Number(i.base_value), 0), 0);
+    return { plots, shop, capacity, used, cityValue, baseValue, bonus: cityValue - baseValue };
+  }
+
+  if (path === '/api/city/buy' && M === 'POST') {
+    const venue = String(body.venue || '');
+    const v = VENUES[venue];
+    if (!v) fail(400, 'نوع غير معروف');
+    return tx(async (c) => {
+      const owned = (await c.query('SELECT COUNT(*)::int n FROM city_plots WHERE user_id=$1 AND venue=$2', [user.id, venue])).rows[0].n;
+      const price = priceFor(venue, owned);
+      const w = (await c.query('SELECT balance,reserved FROM wallets WHERE user_id=$1 FOR UPDATE', [user.id])).rows[0];
+      if (Number(w.balance) - Number(w.reserved) < price) fail(400, 'رصيدك غير كافٍ');
+      const id = randomUUID();
+      await c.query('UPDATE wallets SET balance=balance-$1 WHERE user_id=$2', [price, user.id]);
+      await ledger(c, user.id, 'city_plot', -price, -price, id, `plot:${id}`);
+      await c.query('INSERT INTO city_plots(id,user_id,venue,mult,cap,price,bought_at) VALUES($1,$2,$3,$4,$5,$6,$7)',
+        [id, user.id, venue, v.mult, v.cap, price, Date.now()]);
+      return { ok: true, id, price, user: await me(user.id) };
+    });
+  }
+
+  if (path === '/api/city/place' && M === 'POST') {
+    const invId = String(body.inv_id || ''), plotId = String(body.plot_id || '');
+    return tx(async (c) => {
+      const plot = (await c.query('SELECT * FROM city_plots WHERE id=$1 AND user_id=$2 FOR UPDATE', [plotId, user.id])).rows[0];
+      if (!plot) fail(404, 'المكان غير موجود');
+      const it = (await c.query('SELECT v.id, i.category FROM user_inventory v JOIN items i ON i.id=v.item_id WHERE v.id=$1 AND v.user_id=$2 AND v.sold_at IS NULL', [invId, user.id])).rows[0];
+      if (!it) fail(404, 'القطعة غير موجودة');
+      const want = VENUES[plot.venue]?.cat;
+      if (want && want !== it.category) fail(400, 'هذه القطعة لا تناسب هذا المكان');
+      const n = (await c.query('SELECT COUNT(*)::int n FROM plot_items WHERE plot_id=$1', [plotId])).rows[0].n;
+      if (n >= plot.cap) fail(400, 'المكان ممتلئ — اشترِ مكاناً آخر');
+      await c.query('INSERT INTO plot_items(inv_id,plot_id,user_id,placed_at) VALUES($1,$2,$3,$4) ON CONFLICT (inv_id) DO UPDATE SET plot_id=$2, placed_at=$4',
+        [invId, plotId, user.id, Date.now()]);
+      return { ok: true };
+    });
+  }
+
+  if (path === '/api/city/remove' && M === 'POST') {
+    await q('DELETE FROM plot_items WHERE inv_id=$1 AND user_id=$2', [String(body.inv_id || ''), user.id]);
+    return { ok: true };
+  }
+
+  if (path === '/api/inventory' && M === 'GET') return q('SELECT v.id,i.id item_id,i.name,i.icon,i.sprite,i.rarity,i.category,COALESCE(v.value,i.value) base_value,ROUND(COALESCE(v.value,i.value) * COALESCE(cp.mult,1))::bigint value,cp.venue placed_venue,cp.id plot_id,COALESCE(cp.mult,1)::float mult,v.condition,i.description,v.price,v.acquired_at,v.sold_at,v.sold_price,v.auction_id FROM user_inventory v JOIN items i ON i.id=v.item_id LEFT JOIN plot_items pi ON pi.inv_id=v.id LEFT JOIN city_plots cp ON cp.id=pi.plot_id WHERE v.user_id=$1 ORDER BY v.acquired_at DESC, COALESCE(v.value,i.value) DESC', [user.id]);
   if (path === '/api/inventory/sell' && M === 'POST') {
     const ids = [...new Set((Array.isArray(body.ids) ? body.ids : []).map(String))].slice(0, 100);
     if (!ids.length) fail(400, 'اختر عناصر للبيع');
     const total = await tx(async (c) => {
-      const rows = (await c.query('SELECT v.id, COALESCE(v.value,i.value) value FROM user_inventory v JOIN items i ON i.id=v.item_id WHERE v.user_id=$1 AND v.id = ANY($2) AND v.sold_at IS NULL FOR UPDATE OF v', [user.id, ids])).rows;
+      const rows = (await c.query('SELECT v.id, ROUND(COALESCE(v.value,i.value) * COALESCE(cp.mult,1))::bigint value FROM user_inventory v JOIN items i ON i.id=v.item_id LEFT JOIN plot_items pi ON pi.inv_id=v.id LEFT JOIN city_plots cp ON cp.id=pi.plot_id WHERE v.user_id=$1 AND v.id = ANY($2) AND v.sold_at IS NULL FOR UPDATE OF v', [user.id, ids])).rows;
       if (!rows.length) fail(409, 'تم بيع هذه العناصر مسبقاً');
       let sum = 0;
       for (const r of rows) {

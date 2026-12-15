@@ -58,6 +58,29 @@ ALTER TABLE user_inventory ADD COLUMN IF NOT EXISTS sold_price BIGINT;
 -- still read them, and they are the fallback if a render is ever missing.
 ALTER TABLE items ADD COLUMN IF NOT EXISTS sprite TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS sprite TEXT;
+
+-- v4: مدينتي (My City). Players buy venues and display items in them; a item
+-- shown in a venue that matches its category is worth more.
+-- mult and cap are COPIED onto the plot at purchase time rather than read
+-- from the VENUES table at runtime, so rebalancing the shop later never
+-- silently changes what a player already paid for.
+CREATE TABLE IF NOT EXISTS city_plots(
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  venue TEXT NOT NULL,
+  mult NUMERIC NOT NULL DEFAULT 1,
+  cap INTEGER NOT NULL DEFAULT 1,
+  price BIGINT NOT NULL DEFAULT 0,
+  bought_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS plots_user ON city_plots(user_id);
+CREATE TABLE IF NOT EXISTS plot_items(
+  inv_id TEXT PRIMARY KEY REFERENCES user_inventory(id) ON DELETE CASCADE,
+  plot_id TEXT NOT NULL REFERENCES city_plots(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  placed_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS plotitems_plot ON plot_items(plot_id);
 `;
 
 export const LOTS = {
@@ -82,6 +105,20 @@ export const STAGES = [
   { key: 'cairo',      ar: 'القاهرة',       icon: '🔺', sprite: 'city_cairo', lon: 31.24, lat: 30.04, lots: ['warehouse', 'villa'],              goal: 5, x: 28, y: 48, c1: '#ffd04d', c2: '#c98b16' },
   { key: 'beirut',     ar: 'بيروت',         icon: '🌲', sprite: 'city_beirut', lon: 35.5, lat: 33.89, lots: ['warehouse', 'villa'],              goal: 6, x: 40, y: 20, c1: '#ff7aa8', c2: '#d1306b' },
   { key: 'casablanca', ar: 'الدار البيضاء', icon: '🕌', sprite: 'city_casablanca', lon: -7.59, lat: 33.57, lots: ['villa'],                           goal: 8, x: 10, y: 30, c1: '#ff6b4a', c2: '#b8321a' },
+  // v4: twelve more cities. APPENDED, never inserted — stage order drives the
+  // unlock chain, so inserting one would re-lock cities players already own.
+  { key: 'marrakesh',  ar: 'مراكش',         icon: '🕌', sprite: 'city_kasbah', lon: -7.98, lat: 31.63, lots: ['warehouse', 'villa'],              goal: 8,  x: 12, y: 30, c1: '#ff9d5c', c2: '#c2500f' },
+  { key: 'nouakchott', ar: 'نواكشوط',       icon: '🌴', sprite: 'city_oasis',  lon: -15.97, lat: 18.08, lots: ['container', 'warehouse'],         goal: 9,  x: 5,  y: 62, c1: '#ffd77a', c2: '#c98b16' },
+  { key: 'algiers',    ar: 'الجزائر',       icon: '🏛️', sprite: 'city_souk',   lon: 3.06,  lat: 36.75, lots: ['warehouse', 'villa'],              goal: 9,  x: 22, y: 18, c1: '#6be0a8', c2: '#13885a' },
+  { key: 'tunis',      ar: 'تونس',          icon: '⚓', sprite: 'city_port',   lon: 10.17, lat: 36.81, lots: ['container', 'warehouse'],          goal: 10, x: 30, y: 17, c1: '#7ab8ff', c2: '#1f5fd0' },
+  { key: 'tripoli',    ar: 'طرابلس',        icon: '🏰', sprite: 'city_kasbah', lon: 13.19, lat: 32.89, lots: ['warehouse', 'villa'],              goal: 10, x: 34, y: 27, c1: '#e9a85c', c2: '#9c4a12' },
+  { key: 'khartoum',   ar: 'الخرطوم',       icon: '🌴', sprite: 'city_oasis',  lon: 32.53, lat: 15.59, lots: ['garage', 'container'],             goal: 11, x: 55, y: 70, c1: '#ffcf6b', c2: '#b07a10' },
+  { key: 'sanaa',      ar: 'صنعاء',         icon: '🏛️', sprite: 'city_souk',   lon: 44.21, lat: 15.37, lots: ['suitcase', 'garage', 'container'], goal: 11, x: 66, y: 72, c1: '#c89bff', c2: '#6d2fc0' },
+  { key: 'muscat',     ar: 'مسقط',          icon: '⚓', sprite: 'city_port',   lon: 58.59, lat: 23.59, lots: ['container', 'warehouse'],          goal: 12, x: 92, y: 52, c1: '#5fe0d6', c2: '#0f8f86' },
+  { key: 'manama',     ar: 'المنامة',       icon: '⚓', sprite: 'city_port',   lon: 50.59, lat: 26.23, lots: ['warehouse', 'villa'],              goal: 12, x: 80, y: 46, c1: '#ff8fc0', c2: '#c01f6b' },
+  { key: 'baghdad',    ar: 'بغداد',         icon: '🏛️', sprite: 'city_souk',   lon: 44.36, lat: 33.31, lots: ['warehouse', 'villa'],              goal: 13, x: 68, y: 24, c1: '#ffc24d', c2: '#a86a00' },
+  { key: 'damascus',   ar: 'دمشق',          icon: '🏰', sprite: 'city_kasbah', lon: 36.29, lat: 33.51, lots: ['villa'],                           goal: 13, x: 58, y: 22, c1: '#9fe36b', c2: '#3f8a12' },
+  { key: 'amman',      ar: 'عمّان',          icon: '🏛️', sprite: 'city_souk',   lon: 35.93, lat: 31.95, lots: ['villa'],                           goal: 14, x: 57, y: 26, c1: '#ff7a5c', c2: '#b8311a' },
 ];
 export const stageOf = (key) => STAGES.find((s) => s.key === key);
 
@@ -97,6 +134,23 @@ export async function stageProgress(uid) {
     return { ...st, index: i + 1, wins: w, unlocked, stars, done: w >= st.goal };
   });
 }
+// مدينتي — venues a player can buy. `cat: null` accepts any category.
+// Each repeat purchase of the same venue costs more (see priceFor).
+export const VENUES = {
+  land:       { ar: 'أرض فضاء',      sprite: 'villa',        cat: null,         cap: 2, price: 6000,  mult: 1.05, desc: 'أرض مفتوحة تعرض فيها أي قطعة — زيادة بسيطة في القيمة.' },
+  jewelry:    { ar: 'متجر مجوهرات',  sprite: 'diamondring',  cat: 'gold',       cap: 4, price: 26000, mult: 1.35, desc: 'واجهة زجاجية تُبرز الذهب والمجوهرات.' },
+  showroom:   { ar: 'معرض سيارات',   sprite: 'sportscar',    cat: 'cars',       cap: 3, price: 42000, mult: 1.40, desc: 'صالة عرض بإضاءة تُظهر السيارات الفاخرة.' },
+  gallery:    { ar: 'صالة عرض فنية', sprite: 'painting',     cat: 'art',        cap: 4, price: 31000, mult: 1.35, desc: 'جدران بيضاء وإضاءة موجّهة للوحات والمنحوتات.' },
+  museum:     { ar: 'متحف التحف',    sprite: 'vase',         cat: 'antiques',   cap: 4, price: 29000, mult: 1.35, desc: 'خزائن محكمة تحفظ التحف النادرة.' },
+  watchvault: { ar: 'خزنة الساعات',  sprite: 'watch',        cat: 'watches',    cap: 5, price: 33000, mult: 1.38, desc: 'خزنة مناخية تحفظ الساعات الفاخرة.' },
+  treasury:   { ar: 'خزنة الكنوز',   sprite: 'chest',        cat: 'treasures',  cap: 3, price: 62000, mult: 1.50, desc: 'أعلى زيادة في القيمة — للكنوز فقط.' },
+  realty:     { ar: 'مكتب عقارات',   sprite: 'palace',       cat: 'realestate', cap: 3, price: 46000, mult: 1.42, desc: 'مكتب يدير محفظة عقاراتك.' },
+};
+
+/** Each extra copy of the same venue costs 70% more than the last. */
+export const priceFor = (venue, owned) =>
+  Math.round(VENUES[venue].price * Math.pow(1.7, Math.max(0, owned)));
+
 export const BOTS = [
   ['أبو فهد', '👨🏻‍🦳', 23, 'char_ghutra'],
   ['أم خالد', '👩🏻‍🦰', 1, 'char_hijab'],
