@@ -59,7 +59,7 @@ ALTER TABLE user_inventory ADD COLUMN IF NOT EXISTS sold_price BIGINT;
 ALTER TABLE items ADD COLUMN IF NOT EXISTS sprite TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS sprite TEXT;
 
--- v4: مدينتي (My City). Players buy venues and display items in them; a item
+-- v4: مدينتي (My City). Players buy venues and display items in them; an item
 -- shown in a venue that matches its category is worth more.
 -- mult and cap are COPIED onto the plot at purchase time rather than read
 -- from the VENUES table at runtime, so rebalancing the shop later never
