@@ -74,7 +74,9 @@ CREATE TABLE IF NOT EXISTS city_plots(
   bought_at BIGINT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS plots_user ON city_plots(user_id);
-CREATE TABLE IF NOT EXISTS plot_items(
+ALTER TABLE city_plots ADD COLUMN IF NOT EXISTS boost numeric NOT NULL DEFAULT 0;
+
+  CREATE TABLE IF NOT EXISTS plot_items(
   inv_id TEXT PRIMARY KEY REFERENCES user_inventory(id) ON DELETE CASCADE,
   plot_id TEXT NOT NULL REFERENCES city_plots(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -145,7 +147,24 @@ export const VENUES = {
   watchvault: { ar: 'خزنة الساعات',  sprite: 'watch',        cat: 'watches',    cap: 7, price: 33000, mult: 1.38, desc: 'خزنة مناخية تحفظ الساعات الفاخرة.' },
   treasury:   { ar: 'خزنة الكنوز',   sprite: 'chest',        cat: 'treasures',  cap: 5, price: 62000, mult: 1.50, desc: 'أعلى زيادة في القيمة — للكنوز فقط.' },
   realty:     { ar: 'مكتب عقارات',   sprite: 'palace',       cat: 'realestate', cap: 5, price: 46000, mult: 1.42, desc: 'مكتب يدير محفظة عقاراتك.' },
+
+  // Landmarks hold nothing. Each adds its own `worth` to the city total and
+  // lifts every displayed item by `boost`, so a player whose shops are full
+  // still has somewhere useful to spend.
+  fountain:   { ar: 'نافورة',        sprite: 'lmk_fountain',   kind: 'landmark', cap: 0, price: 18000,  mult: 1, boost: 0.03, worth: 9000,   desc: 'نافورة تتوسّط ساحة المدينة.' },
+  park:       { ar: 'حديقة',         sprite: 'lmk_park',       kind: 'landmark', cap: 0, price: 24000,  mult: 1, boost: 0.04, worth: 12000,  desc: 'حديقة نخيل تجمّل الحي.' },
+  market:     { ar: 'سوق شعبي',      sprite: 'lmk_market',     kind: 'landmark', cap: 0, price: 38000,  mult: 1, boost: 0.06, worth: 20000,  desc: 'سوق يجذب الزوّار ويرفع قيمة ما حوله.' },
+  monument:   { ar: 'نُصب تذكاري',   sprite: 'lmk_monument',   kind: 'landmark', cap: 0, price: 52000,  mult: 1, boost: 0.07, worth: 30000,  desc: 'مسلّة تُعلن مكانة مدينتك.' },
+  clocktower: { ar: 'برج الساعة',    sprite: 'lmk_clocktower', kind: 'landmark', cap: 0, price: 74000,  mult: 1, boost: 0.09, worth: 44000,  desc: 'برج ساعة يُرى من كل حي.' },
+  mosque:     { ar: 'مسجد',          sprite: 'lmk_mosque',     kind: 'landmark', cap: 0, price: 96000,  mult: 1, boost: 0.12, worth: 60000,  desc: 'أعلى زيادة في قيمة المدينة.' },
 };
+
+/** Landmarks lift every displayed item; venues do not. */
+export const isLandmark = (venue) => VENUES[venue]?.kind === 'landmark';
+
+/** Total boost from a list of owned venue keys, as a multiplier. */
+export const boostOf = (venues) =>
+  1 + venues.reduce((sum, v) => sum + (VENUES[v]?.boost || 0), 0);
 
 /** Each extra copy of the same venue costs 70% more than the last. */
 export const priceFor = (venue, owned) =>

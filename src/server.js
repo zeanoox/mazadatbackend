@@ -213,12 +213,16 @@ async function api(req, path, url, body, ip) {
   }
 
   // ---------------- مدينتي ----------------
+  // Every landmark the player owns lifts the value of everything on display.
+  // Written once here so the city view, the inventory and a sale all agree.
+  const LB = '(SELECT 1 + COALESCE(SUM(cp2.boost),0) FROM city_plots cp2 WHERE cp2.user_id = $1)';
+
   if (path === '/api/city' && M === 'GET') {
-    const plots = await q(`SELECT cp.id, cp.venue, cp.cap, cp.mult::float mult, cp.price, cp.bought_at,
+    const plots = await q(`SELECT cp.id, cp.venue, cp.cap, cp.mult::float mult, cp.boost::float boost, cp.price, cp.bought_at,
         COALESCE(json_agg(json_build_object('inv_id', v.id, 'name', i.name, 'sprite', i.sprite, 'icon', i.icon,
           'rarity', i.rarity, 'category', i.category,
           'base_value', COALESCE(v.value,i.value),
-          'value', ROUND(COALESCE(v.value,i.value) * cp.mult)::bigint)
+          'value', ROUND(COALESCE(v.value,i.value) * cp.mult * ${LB})::bigint)
           ORDER BY COALESCE(v.value,i.value) DESC) FILTER (WHERE v.id IS NOT NULL), '[]') items
       FROM city_plots cp
       LEFT JOIN plot_items pi ON pi.plot_id = cp.id
@@ -233,9 +237,14 @@ async function api(req, path, url, body, ip) {
     }));
     const capacity = plots.reduce((t, p) => t + p.cap, 0);
     const used = plots.reduce((t, p) => t + p.items.length, 0);
-    const cityValue = plots.reduce((t, p) => t + p.items.reduce((x, i) => x + Number(i.value), 0), 0);
+    const shown = plots.reduce((t, p) => t + p.items.reduce((x, i) => x + Number(i.value), 0), 0);
     const baseValue = plots.reduce((t, p) => t + p.items.reduce((x, i) => x + Number(i.base_value), 0), 0);
-    return { plots, shop, capacity, used, cityValue, baseValue, bonus: cityValue - baseValue };
+    // A landmark is worth something in itself, on top of what it lifts.
+    const landmarkValue = plots.reduce((t, p) => t + (VENUES[p.venue]?.worth || 0), 0);
+    const boost = plots.reduce((t, p) => t + Number(p.boost || 0), 0);
+    return { plots, shop, capacity, used,
+             cityValue: shown + landmarkValue, baseValue, landmarkValue,
+             boost, bonus: shown - baseValue };
   }
 
   if (path === '/api/city/buy' && M === 'POST') {
@@ -250,8 +259,8 @@ async function api(req, path, url, body, ip) {
       const id = randomUUID();
       await c.query('UPDATE wallets SET balance=balance-$1 WHERE user_id=$2', [price, user.id]);
       await ledger(c, user.id, 'city_plot', -price, -price, id, `plot:${id}`);
-      await c.query('INSERT INTO city_plots(id,user_id,venue,mult,cap,price,bought_at) VALUES($1,$2,$3,$4,$5,$6,$7)',
-        [id, user.id, venue, v.mult, v.cap, price, Date.now()]);
+      await c.query('INSERT INTO city_plots(id,user_id,venue,mult,cap,price,bought_at,boost) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
+        [id, user.id, venue, v.mult, v.cap, price, Date.now(), v.boost || 0]);
       return { ok: true, id, price, user: await me(user.id) };
     });
   }
@@ -263,6 +272,7 @@ async function api(req, path, url, body, ip) {
       if (!plot) fail(404, 'المكان غير موجود');
       const it = (await c.query('SELECT v.id, i.category FROM user_inventory v JOIN items i ON i.id=v.item_id WHERE v.id=$1 AND v.user_id=$2 AND v.sold_at IS NULL', [invId, user.id])).rows[0];
       if (!it) fail(404, 'القطعة غير موجودة');
+      if (VENUES[plot.venue]?.kind === 'landmark') fail(400, 'هذا معلم للمدينة ولا توضع فيه القطع');
       const want = VENUES[plot.venue]?.cat;
       if (want && want !== it.category) fail(400, 'هذه القطعة لا تناسب هذا المكان');
       const n = (await c.query('SELECT COUNT(*)::int n FROM plot_items WHERE plot_id=$1', [plotId])).rows[0].n;
@@ -278,12 +288,12 @@ async function api(req, path, url, body, ip) {
     return { ok: true };
   }
 
-  if (path === '/api/inventory' && M === 'GET') return q('SELECT v.id,i.id item_id,i.name,i.icon,i.sprite,i.rarity,i.category,COALESCE(v.value,i.value) base_value,ROUND(COALESCE(v.value,i.value) * COALESCE(cp.mult,1))::bigint value,cp.venue placed_venue,cp.id plot_id,COALESCE(cp.mult,1)::float mult,v.condition,i.description,v.price,v.acquired_at,v.sold_at,v.sold_price,v.auction_id FROM user_inventory v JOIN items i ON i.id=v.item_id LEFT JOIN plot_items pi ON pi.inv_id=v.id LEFT JOIN city_plots cp ON cp.id=pi.plot_id WHERE v.user_id=$1 ORDER BY v.acquired_at DESC, COALESCE(v.value,i.value) DESC', [user.id]);
+  if (path === '/api/inventory' && M === 'GET') return q('SELECT v.id,i.id item_id,i.name,i.icon,i.sprite,i.rarity,i.category,COALESCE(v.value,i.value) base_value,ROUND(COALESCE(v.value,i.value) * COALESCE(cp.mult,1) * (SELECT 1 + COALESCE(SUM(cp2.boost),0) FROM city_plots cp2 WHERE cp2.user_id = $1))::bigint value,cp.venue placed_venue,cp.id plot_id,COALESCE(cp.mult,1)::float mult,v.condition,i.description,v.price,v.acquired_at,v.sold_at,v.sold_price,v.auction_id FROM user_inventory v JOIN items i ON i.id=v.item_id LEFT JOIN plot_items pi ON pi.inv_id=v.id LEFT JOIN city_plots cp ON cp.id=pi.plot_id WHERE v.user_id=$1 ORDER BY v.acquired_at DESC, COALESCE(v.value,i.value) DESC', [user.id]);
   if (path === '/api/inventory/sell' && M === 'POST') {
     const ids = [...new Set((Array.isArray(body.ids) ? body.ids : []).map(String))].slice(0, 100);
     if (!ids.length) fail(400, 'اختر عناصر للبيع');
     const total = await tx(async (c) => {
-      const rows = (await c.query('SELECT v.id, ROUND(COALESCE(v.value,i.value) * COALESCE(cp.mult,1))::bigint value FROM user_inventory v JOIN items i ON i.id=v.item_id LEFT JOIN plot_items pi ON pi.inv_id=v.id LEFT JOIN city_plots cp ON cp.id=pi.plot_id WHERE v.user_id=$1 AND v.id = ANY($2) AND v.sold_at IS NULL FOR UPDATE OF v', [user.id, ids])).rows;
+      const rows = (await c.query('SELECT v.id, ROUND(COALESCE(v.value,i.value) * COALESCE(cp.mult,1) * (SELECT 1 + COALESCE(SUM(cp2.boost),0) FROM city_plots cp2 WHERE cp2.user_id = $1))::bigint value FROM user_inventory v JOIN items i ON i.id=v.item_id LEFT JOIN plot_items pi ON pi.inv_id=v.id LEFT JOIN city_plots cp ON cp.id=pi.plot_id WHERE v.user_id=$1 AND v.id = ANY($2) AND v.sold_at IS NULL FOR UPDATE OF v', [user.id, ids])).rows;
       if (!rows.length) fail(409, 'تم بيع هذه العناصر مسبقاً');
       let sum = 0;
       for (const r of rows) {
